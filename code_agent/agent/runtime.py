@@ -54,6 +54,7 @@ class Runtime:
         self._validate_input(task)
         self._add_user_message(task)
         self.state.step = 0  # 重置步数，支持多轮任务
+        self.state.finished = False  # 新任务重置完成态
 
         while self.state.step < self.state.max_steps:
             # 可选：压缩历史消息，避免上下文溢出
@@ -65,6 +66,7 @@ class Runtime:
             self._update_state(action, observation)
 
             if action.action == ActionType.FINISH:
+                self.state.finished = True
                 break
 
         return self.state

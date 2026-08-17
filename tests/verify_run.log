@@ -1,0 +1,25 @@
+== 1/5 解析项目 ==
+  12 个函数
+== 2/5 分类（LLM）==
+分类报告: 12 个函数
+  [llm_generated] 12 个: default_builtins, implicit_keys, explicit_keys, dict_values, return_dict_index_str, return_dict_index_int, fib, main, Foo.bar, Foo.baz, bubble_sort, str_methods
+
+详情:
+  default_builtins: llm_generated
+  implicit_keys: llm_generated
+  explicit_keys: llm_generated
+  dict_values: llm_generated
+  return_dict_index_str: llm_generated
+  return_dict_index_int: llm_generated
+  fib: llm_generated
+  main: llm_generated
+  Foo.bar: llm_generated
+  Foo.baz: llm_generated
+  bubble_sort: llm_generated
+  str_methods: llm_generated
+== 3/5 插桩 + 黄金运行 ==
+  追踪 12 个函数
+== 4/5 转换 ==
+  转换 default_builtins ... reviewed
+  转换 implicit_keys ... failed
+  转换 explicit_keys ... 

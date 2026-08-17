@@ -1,9 +1,12 @@
 import os
+import time
 
 from openai import OpenAI
 
 from code_agent.agent.models import Action, AgentState
 from code_agent.agent.prompt import SYSTEM_PROMPT
+from code_agent.agent.tokens import record as record_usage
+from code_agent.pipeline.timeouts import LLM_CALL_TIMEOUT, call_with_timeout, log
 
 
 class Planner:
@@ -19,7 +22,7 @@ class Planner:
     def __init__(
         self,
         api_key: str | None = None,
-        model: str = "deepseek-chat",
+        model: str = "deepseek-v4-flash",
         base_url: str = "https://api.deepseek.com",
     ) -> None:
         self._api_key = api_key or os.environ.get("DEEPSEEK_API_KEY")
@@ -28,7 +31,11 @@ class Planner:
                 "未找到 DEEPSEEK_API_KEY —— 请在 .env 中设置或传入 api_key=..."
             )
         self._model = model
-        self._client = OpenAI(api_key=self._api_key, base_url=base_url)
+        self._client = OpenAI(
+            api_key=self._api_key,
+            base_url=base_url,
+            timeout=LLM_CALL_TIMEOUT,
+        )
 
     # ------------------------------------------------------------------
     # 公开 API
@@ -56,16 +63,23 @@ class Planner:
         """调用 DeepSeek 并返回原始响应文本。
 
         使用 ``response_format={"type": "json_object"}`` 强制模型输出合法 JSON。
+        带硬超时。
         """
-        response = self._client.chat.completions.create(
-            model=self._model,
-            messages=messages,
-            response_format={"type": "json_object"},
-        )
-        content = response.choices[0].message.content
-        if content is None:
-            raise RuntimeError("DeepSeek 返回了空响应，请检查 API Key 或网络连接")
-        return content
+        def invoke():
+            response = self._client.chat.completions.create(
+                model=self._model,
+                messages=messages,
+                response_format={"type": "json_object"},
+            )
+            record_usage(response.usage)
+            content = response.choices[0].message.content
+            if content is None:
+                raise RuntimeError(
+                    "DeepSeek 返回了空响应，请检查 API Key 或网络连接"
+                )
+            return content
+
+        return call_with_timeout(invoke, LLM_CALL_TIMEOUT, "planner.call_llm")
 
     def parse_action(self, raw: str) -> Action:
         """将原始 JSON 字符串转换为已验证的 Action。

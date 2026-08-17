@@ -10,3 +10,9 @@ __pycache__/
 
 # 运行时生成的文件
 tasks.json
+
+# 转换流水线生成的产物
+*_instrumented/
+*_cpp/
+cpp_output/
+classification.json

@@ -4,8 +4,13 @@
 替代原始内容，避免上下文窗口溢出。
 """
 
+import time
+
 from langchain_core.messages import HumanMessage
 from langchain_openai import ChatOpenAI
+
+from code_agent.agent.tokens import record as record_usage
+from code_agent.pipeline.timeouts import LLM_CALL_TIMEOUT, call_with_timeout, log
 
 SUMMARY_PROMPT = (
     "你是一个对话摘要工具。请将以下 Agent 执行历史压缩成一段简洁的中文摘要，"
@@ -26,7 +31,7 @@ class Compressor:
         self,
         api_key: str,
         base_url: str = "https://api.deepseek.com",
-        model: str = "deepseek-chat",
+        model: str = "deepseek-v4-flash",
         keep_last: int = 4,
     ) -> None:
         """
@@ -40,6 +45,7 @@ class Compressor:
             model=model,
             api_key=api_key,
             base_url=base_url,
+            timeout=LLM_CALL_TIMEOUT,
         )
         self._keep_last = keep_last
 
@@ -83,7 +89,13 @@ class Compressor:
     # ------------------------------------------------------------------
 
     def _summarize(self, history: str) -> str:
-        """调用 LangChain 封装的 LLM 生成摘要。"""
+        """调用 LangChain 封装的 LLM 生成摘要。带硬超时。"""
         prompt = SUMMARY_PROMPT.format(history=history)
-        response = self._llm.invoke([HumanMessage(content=prompt)])
-        return response.content.strip()
+
+        def invoke():
+            response = self._llm.invoke([HumanMessage(content=prompt)])
+            # LangChain 的 usage 在 usage_metadata（dict），缺失时忽略
+            record_usage(getattr(response, "usage_metadata", None))
+            return response.content.strip()
+
+        return call_with_timeout(invoke, LLM_CALL_TIMEOUT, "compressor.summarize")
