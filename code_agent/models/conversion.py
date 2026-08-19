@@ -42,6 +42,9 @@ class CppFunction(BaseModel):
     review_approved: bool = False            # 审查是否通过
     attempts: int = 0                        # 修复尝试总次数
     skipped_test: bool = False               # 是否跳过数值测试
+    calls: list[str] = Field(default_factory=list)  # 项目内被调用的函数名（集成文件粒度
+                                                   # 依赖检查用；转换时从 AST 调用图填充，
+                                                   # 旧报告缺省空列表 -> 检查为 no-op，向后兼容）
 
 
 class ConversionReport(BaseModel):

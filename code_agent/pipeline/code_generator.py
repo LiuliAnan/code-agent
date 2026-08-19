@@ -27,6 +27,13 @@ from code_agent.pipeline.timeouts import (
     log,
 )
 
+# 服务波动异常：网络/超时/空响应/JSON 解析错误 —— 重试，不计入代码质量问题。
+# 编译/测试失败是真实代码问题，不在此重试（走 converter 的 repair 循环）。
+_SERVICE_ERRORS = (TimeoutError, RuntimeError, json.JSONDecodeError)
+
+# 每个 LLM 代码调用最多尝试次数（2 = 首次 + 1 次重试，有界，防波动时直接 FAILED）
+_SERVICE_ATTEMPTS = 2
+
 # ----------------------------------------------------------------------
 # System prompts（英文，LLM 输出更稳定）
 # ----------------------------------------------------------------------
@@ -147,7 +154,7 @@ class CodeGenerator:
         self,
         api_key: str | None = None,
         model: str = "deepseek-v4-flash",
-        base_url: str = "https://api.deepseek.com",
+        base_url: str | None = None,
     ) -> None:
         self._api_key = api_key or os.environ.get("DEEPSEEK_API_KEY")
         if not self._api_key:
@@ -155,6 +162,12 @@ class CodeGenerator:
                 "未找到 DEEPSEEK_API_KEY -- 请在 .env 中设置或传入 api_key=..."
             )
         self._model = model
+        # 默认火山方舟 Coding Plan 接入点，可用 DEEPSEEK_BASE_URL 覆盖
+        base_url = (
+            base_url
+            or os.environ.get("DEEPSEEK_BASE_URL")
+            or "https://ark.cn-beijing.volces.com/api/coding/v3"
+        )
         self._client = OpenAI(
             api_key=self._api_key,
             base_url=base_url,
@@ -172,6 +185,7 @@ class CodeGenerator:
         cpp_target: str,
         trace_log: TraceLog | None = None,
         dependencies: list[str] | None = None,
+        dep_signatures: dict[str, str] | None = None,
     ) -> dict:
         """生成 C++ 头文件、实现和测试代码。
 
@@ -181,11 +195,15 @@ class CodeGenerator:
             cpp_target: C++ 目标（如 "std::max"）
             trace_log: 运行时追踪（用于生成测试用例）
             dependencies: 该函数调用的项目内其他函数名（用于 #include）
+            dep_signatures: 已转换依赖函数名 -> 其 .h 中的真实 C++ 声明行。
+                防止调用方凭 trace 类型猜依赖签名导致不一致
+                （实测：find_next_empty 生成 std::vector<int>，调用方却猜
+                std::optional<std::pair<int,int>>，集成时编译失败）。
 
         返回: {"header": ..., "source": ..., "test_source": ...}
         """
         user_msg = self._build_generate_message(
-            func, category, cpp_target, trace_log, dependencies
+            func, category, cpp_target, trace_log, dependencies, dep_signatures
         )
         raw = self._call_llm(_GENERATE_PROMPT, user_msg, LLM_GENERATE_TIMEOUT)
         return self._parse_code_response(raw)
@@ -219,8 +237,7 @@ class CodeGenerator:
             "Fix the code. Only define the function being converted."
         )
 
-        raw = self._call_llm(_REPAIR_PROMPT, user_msg, LLM_REPAIR_TIMEOUT)
-        return self._parse_code_response(raw)
+        return self._call_code_with_retry(_REPAIR_PROMPT, user_msg, LLM_REPAIR_TIMEOUT)
 
     def review(self, header: str, source: str) -> dict:
         """审查 C++ 代码质量。
@@ -296,10 +313,9 @@ class CodeGenerator:
             lines.append(m.source)
             lines.append("")
 
-        raw = self._call_llm(
+        return self._call_code_with_retry(
             _GENERATE_CLASS_PROMPT, "\n".join(lines), LLM_GENERATE_TIMEOUT
         )
-        return self._parse_code_response(raw)
 
     def repair_class(
         self,
@@ -329,10 +345,9 @@ class CodeGenerator:
             "Fix the code. Only define the class."
         )
 
-        raw = self._call_llm(
+        return self._call_code_with_retry(
             _REPAIR_CLASS_PROMPT, "\n".join(lines), LLM_REPAIR_TIMEOUT
         )
-        return self._parse_code_response(raw)
 
     @staticmethod
     def _dep_header(dep: str) -> str:
@@ -350,6 +365,7 @@ class CodeGenerator:
         cpp_target: str,
         trace_log: TraceLog | None,
         dependencies: list[str] | None = None,
+        dep_signatures: dict[str, str] | None = None,
     ) -> str:
         """构建生成 C++ 的用户消息。"""
         lines = [
@@ -378,6 +394,18 @@ class CodeGenerator:
                     "Runtime return types of dependencies: "
                     + ", ".join(dep_types)
                 )
+            # 已转换依赖的真实 C++ 签名（ground truth）：调用时 MUST 按此签名，
+            # 不要凭返回类型猜（trace 只有类型名，同一类型 LLM 可能选不同表示，
+            # 实测 find_next_empty 用 std::vector<int> 而调用方猜 std::optional<pair>
+            # 导致集成编译失败）。
+            if dep_signatures:
+                lines.append(
+                    "EXACT declared signatures of already-converted dependencies "
+                    "(call these EXACTLY):"
+                )
+                for d in dependencies:
+                    if d in dep_signatures:
+                        lines.append(f"  {dep_signatures[d]}")
 
         lines.append("")
 
@@ -436,6 +464,32 @@ class CodeGenerator:
             return content
 
         return call_with_timeout(invoke, timeout, f"codegen.{scene}")
+
+    def _call_code_with_retry(
+        self, system_prompt: str, user_msg: str, timeout: int
+    ) -> dict:
+        """调用 LLM 生成/修复代码 JSON，服务波动自动重试（有界）。
+
+        服务波动（超时/空响应/JSON 解析失败）是服务端波动而非 prompt/代码
+        问题，重试大概率成功；重试耗尽抛最后一次异常，由调用方捕获判 FAILED
+        （保守，不造假通过）。review 不走此路径（宽 except 放行是既定行为）。
+
+        返回 {"header": ..., "source": ...}。
+        """
+        last_exc: Exception | None = None
+        for attempt in range(_SERVICE_ATTEMPTS):
+            try:
+                raw = self._call_llm(system_prompt, user_msg, timeout)
+                return self._parse_code_response(raw)
+            except _SERVICE_ERRORS as exc:
+                last_exc = exc
+                print(
+                    f"  LLM 服务波动（第 {attempt + 1}/{_SERVICE_ATTEMPTS} 次）: "
+                    f"{exc}，重试...",
+                    flush=True,
+                )
+        assert last_exc is not None
+        raise last_exc
 
     @staticmethod
     def _parse_code_response(raw: str) -> dict:

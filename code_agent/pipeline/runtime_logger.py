@@ -57,12 +57,17 @@ def get_traces() -> dict[str, list[dict]]:
 
 
 def _serialize(value: Any) -> dict:
-    """将值序列化为 {type, value} 格式，处理不可 JSON 序列化的值。"""
+    """将值序列化为 {type, value} 格式，处理不可 JSON 序列化的值。
+
+    注意：成功 JSON 序列化后存的是**深拷贝快照**，而非原对象引用。
+    否则函数体内原地修改容器（如 board[row][col] = 1）会在 dump()
+    之前污染 trace —— 记录到的是修改后的状态，而非调用时刻的状态。
+    """
     type_name = type(value).__name__
     try:
-        # 尝试 JSON 序列化，验证值是否可安全存储
-        json.dumps(value)
-        return {"type": type_name, "value": value}
+        # 先验证可序列化，再取一份快照（json round-trip 与 dump 时形态一致）
+        snapshot = json.loads(json.dumps(value))
+        return {"type": type_name, "value": snapshot}
     except (TypeError, ValueError):
         # 不可序列化的值用 repr 代替
         return {"type": type_name, "value": repr(value)}

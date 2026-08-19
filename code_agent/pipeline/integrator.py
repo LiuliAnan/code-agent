@@ -71,7 +71,9 @@ class Integrator:
             result.build_output = "未找到 conversion_report.json"
             return result
 
-        source_files, skipped_files = self._collect_source_files(cpp_dir, report)
+        source_files, skipped_files, skip_reasons = self._collect_source_files(
+            cpp_dir, report
+        )
         result.source_files = source_files
         result.skipped_files = skipped_files
 
@@ -106,6 +108,14 @@ class Integrator:
 
         result.build_success = ok
         result.build_output = output
+        if skip_reasons:
+            # 依赖检查跳过（undefined reference 防护）信息前置，便于定位
+            result.build_output = (
+                "依赖检查跳过（undefined reference 防护）:\n"
+                + "\n".join(f"  - {r}" for r in skip_reasons)
+                + "\n\n"
+                + output
+            )
         result.executable_path = executable_path
 
         if not ok:
@@ -148,13 +158,15 @@ class Integrator:
     @staticmethod
     def _collect_source_files(
         cpp_dir: str, report: ConversionReport
-    ) -> tuple[list[str], list[str]]:
-        """收集成功转换的 .cpp 文件，跳过失败的。
+    ) -> tuple[list[str], list[str], list[str]]:
+        """收集成功转换的 .cpp 文件，跳过失败的；再做文件粒度依赖检查。
 
-        返回 (source_files, skipped_files)。
+        返回 (source_files, skipped_files, reasons)。reasons 为依赖检查移除的
+        文件及原因（调用被跳过文件 -> 链接必 undefined reference）。
         """
         source_files: list[str] = []
         skipped_files: list[str] = []
+        reasons: list[str] = []
         seen: set[str] = set()
 
         # 成功状态：编译通过及以上
@@ -179,7 +191,35 @@ class Integrator:
                 seen.add(file_base)
                 skipped_files.append(f"{file_base}.cpp")
 
-        return source_files, skipped_files
+        # 文件粒度依赖检查（闭包）：若某文件调用的目标文件（Foo.cpp）被跳过，
+        # 链接时该符号未定义 -> 把"调用被跳过文件"的源文件移入 skipped。
+        # 依赖数据来自 conversion_report 的 func.calls（转换时落盘）；旧报告
+        # 无 calls 字段 -> 空列表 -> 本段为 no-op，向后兼容。
+        def _base(name: str) -> str:
+            return name.split(".")[0] if "." in name else name
+
+        source_bases = {os.path.splitext(f)[0] for f in source_files}
+        skipped_bases = {os.path.splitext(f)[0] for f in skipped_files}
+        changed = True
+        while changed:  # 闭包：被跳过文件的调用者可能又被另一文件调用
+            changed = False
+            for name, func in report.functions.items():
+                base = _base(name)
+                if base not in source_bases:
+                    continue  # 本文件已不在编译集（跳过或已被移走）
+                bad = {_base(c) for c in func.calls} & skipped_bases
+                if not bad:
+                    continue
+                source_files.remove(f"{base}.cpp")
+                skipped_files.append(f"{base}.cpp")
+                source_bases.discard(base)
+                skipped_bases.add(base)
+                changed = True
+                reasons.append(
+                    f"{base}.cpp 调用被跳过的 {sorted(bad)}，"
+                    "从源文件列表移除（避免 undefined reference）"
+                )
+        return source_files, skipped_files, reasons
 
     # ------------------------------------------------------------------
     # CMake 生成
@@ -359,9 +399,10 @@ class Integrator:
         """比对 C++ 和 Python 的输出。
 
         逐行比较，去除首尾空白。空期望输出视为无法比对（返回 False）。
-        bool 归一化：C++ `cout << true` 打印 1，Python 打印 True —— 把两侧的
-        True/False 统一为 1/0 后再比较（只影响 Python 的 bool 打印，不会误伤
-        真实整数 1，因为 Python 打印整数 1 本来就是 "1"）。
+        bool 归一化：C++ `cout << true` 打印 1、`std::boolalpha` 打印 true，
+        Python 打印 True —— 把两侧的 True/False 与 true/false 统一为 1/0
+        后再比较（只影响 bool 的文本表示，不会误伤真实整数 1，因为整数 1
+        两侧本来就都打印 "1"）。
         list 归一化：LLM 对容器依赖的打印格式不保证（实测 print_container /
         range-for 空格 / 索引 for 空格多种），Python `print(list)` 是
         `[a, b, c]`。把右侧是"无括号/逗号/引号的 2+ token 空格序列"
@@ -377,7 +418,14 @@ class Integrator:
             return False
 
         def norm(s: str) -> str:
-            s = s.replace("True", "1").replace("False", "0")
+            # 两侧对称归一化：Python 打印 True/False，C++ 打印 true/false
+            # （std::boolalpha）或 1/0（默认），统一为 1/0
+            s = (
+                s.replace("True", "1")
+                .replace("False", "0")
+                .replace("true", "1")
+                .replace("false", "0")
+            )
             s = re.sub(r"\.0+\b", "", s)
             m = re.match(
                 r'^(.*?=\s*)([^\s\[\],"\']+(?:\s+[^\s\[\],"\']+)+)$', s

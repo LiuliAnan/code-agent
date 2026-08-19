@@ -23,7 +23,7 @@ class Planner:
         self,
         api_key: str | None = None,
         model: str = "deepseek-v4-flash",
-        base_url: str = "https://api.deepseek.com",
+        base_url: str | None = None,
     ) -> None:
         self._api_key = api_key or os.environ.get("DEEPSEEK_API_KEY")
         if not self._api_key:
@@ -31,6 +31,12 @@ class Planner:
                 "未找到 DEEPSEEK_API_KEY —— 请在 .env 中设置或传入 api_key=..."
             )
         self._model = model
+        # 默认火山方舟 Coding Plan 接入点，可用 DEEPSEEK_BASE_URL 覆盖
+        base_url = (
+            base_url
+            or os.environ.get("DEEPSEEK_BASE_URL")
+            or "https://ark.cn-beijing.volces.com/api/coding/v3"
+        )
         self._client = OpenAI(
             api_key=self._api_key,
             base_url=base_url,

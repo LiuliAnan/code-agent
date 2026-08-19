@@ -30,17 +30,22 @@ class Compressor:
     def __init__(
         self,
         api_key: str,
-        base_url: str = "https://api.deepseek.com",
+        base_url: str | None = None,
         model: str = "deepseek-v4-flash",
         keep_last: int = 4,
     ) -> None:
         """
         参数:
-            api_key: DeepSeek API Key
-            base_url: API 地址
+            api_key: LLM API Key
+            base_url: API 地址（默认火山方舟，可用 DEEPSEEK_BASE_URL 覆盖）
             model: 模型名称
             keep_last: 每次压缩时保留最近几条消息
         """
+        base_url = (
+            base_url
+            or os.environ.get("DEEPSEEK_BASE_URL")
+            or "https://ark.cn-beijing.volces.com/api/coding/v3"
+        )
         self._llm = ChatOpenAI(
             model=model,
             api_key=api_key,

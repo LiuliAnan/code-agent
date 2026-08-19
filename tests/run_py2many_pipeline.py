@@ -1,0 +1,127 @@
+"""新夹具（py2many 示例集）端到端流水线驱动。
+
+用法：
+    python tests/run_py2many_pipeline.py free       # 只跑免费阶段：解析/插桩/黄金运行
+    python tests/run_py2many_pipeline.py llm        # 跑 LLM 阶段：分类 + 转换
+    python tests/run_py2many_pipeline.py integrate  # 集成：构建 + 运行 + 输出比对
+    python tests/run_py2many_pipeline.py all        # 全流程（默认）
+
+产物落 tests/test_fixture_py2many_cpp（已被 *_cpp/ gitignore 忽略）。
+"""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from code_agent.agent import tokens as token_usage
+from code_agent.pipeline.classifier import classify_functions
+from code_agent.pipeline.converter import Converter
+from code_agent.pipeline.golden_run import run_golden
+from code_agent.pipeline.instrumenter import instrument_project
+from code_agent.pipeline.integrator import Integrator
+from code_agent.pipeline.parser import dump_graph_json, parse_project
+
+FIXTURE = os.path.join("tests", "test_fixture_py2many")
+OUT = os.path.join("tests", "test_fixture_py2many_cpp")
+ENTRY = "main"
+
+
+def stage_free():
+    print("== 1/4 解析项目 ==")
+    graph = parse_project(FIXTURE, ENTRY)
+    print(f"  {len(graph.functions)} 个函数")
+    for name, func in graph.functions.items():
+        print(f"    {name}({', '.join(func.params)})  line {func.line}")
+    dump_graph_json(graph, os.path.join(OUT, "project_graph.json"))
+
+    print("== 2/4 插桩 + 黄金运行 ==")
+    fixture_abs = os.path.abspath(FIXTURE)
+    instrumented = instrument_project(fixture_abs, os.path.join(OUT, "instrumented"))
+    if not instrumented:
+        raise SystemExit("插桩失败：未找到 Python 文件")
+    inst_root = os.path.commonpath(list(instrumented.values()))
+    entry_src = os.path.join(fixture_abs, "main.py")
+    entry_inst = instrumented[entry_src]
+    entry_file = os.path.relpath(entry_inst, inst_root)
+    trace_log = run_golden(inst_root, entry_file)
+    print(f"  追踪 {len(trace_log.traces)} 个函数")
+    for name, calls in trace_log.traces.items():
+        c0 = calls[0]
+        itypes = ", ".join(f"{k}:{v.type}" for k, v in c0.inputs.items())
+        otype = c0.output.type if c0.output else "-"
+        print(f"    {name}: ({itypes}) -> {otype}  [{len(calls)} 次调用]")
+    with open(os.path.join(OUT, "traces_summary.txt"), "w", encoding="utf-8") as f:
+        for name, calls in trace_log.traces.items():
+            c0 = calls[0]
+            itypes = ", ".join(f"{k}:{v.type}" for k, v in c0.inputs.items())
+            otype = c0.output.type if c0.output else "-"
+            f.write(f"{name}: ({itypes}) -> {otype}  [{len(calls)} 次]\n")
+    return graph, trace_log
+
+
+def stage_llm(graph, trace_log):
+    print("== 3/4 分类（LLM，吃 golden trace）==")
+    report = classify_functions(graph, trace_log)
+    with open(os.path.join(OUT, "classification.json"), "w", encoding="utf-8") as f:
+        json.dump(report.model_dump(), f, indent=2, ensure_ascii=False)
+    print(report.summary())
+
+    print("== 4/4 转换 ==")
+    converter = Converter()
+    conv = converter.convert_project(graph, report, trace_log, OUT)
+    with open(os.path.join(OUT, "conversion_report.json"), "w", encoding="utf-8") as f:
+        json.dump(conv.model_dump(), f, indent=2, ensure_ascii=False)
+    print(conv.summary())
+    return conv
+
+
+def stage_integrate():
+    print("== 集成：构建 + 运行 + 输出比对 ==")
+    integrator = Integrator()
+    result = integrator.integrate(OUT, FIXTURE, ENTRY)
+    print(f"  构建: {result.build_success} ({result.build_method})")
+    print(f"  运行: {result.run_success}")
+    print(f"  输出匹配: {result.output_matches}")
+    print(f"  编译文件: {result.source_files}")
+    print(f"  跳过文件: {result.skipped_files}")
+    if result.build_output:
+        print(f"  构建输出(截断): {result.build_output[:400]}")
+    if result.run_output:
+        print(f"  实际输出(截断): {result.run_output[:400]}")
+    if result.expected_output:
+        print(f"  期望输出(截断): {result.expected_output[:400]}")
+    with open(os.path.join(OUT, "integration_result.json"), "w", encoding="utf-8") as f:
+        json.dump(result.model_dump(), f, indent=2, ensure_ascii=False)
+
+
+def main() -> None:
+    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    os.makedirs(OUT, exist_ok=True)
+    stage = sys.argv[1] if len(sys.argv) > 1 else "all"
+
+    if stage in ("free", "all", "llm"):
+        graph, trace_log = stage_free()
+        token_usage.reset()
+        if stage == "free":
+            print(f"\n{token_usage.summary()}")
+            return
+
+    if stage in ("llm", "all"):
+        stage_llm(graph, trace_log)
+        if stage == "llm":
+            print(f"\n{token_usage.summary()}")
+            return
+
+    if stage in ("integrate", "all"):
+        stage_integrate()
+
+    print(f"\n{token_usage.summary()}")
+
+
+if __name__ == "__main__":
+    main()

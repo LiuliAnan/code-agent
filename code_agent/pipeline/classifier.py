@@ -63,16 +63,16 @@ def classify_functions(
     trace_log: TraceLog | None = None,
     api_key: str | None = None,
     model: str = "deepseek-v4-flash",
-    base_url: str = "https://api.deepseek.com",
+    base_url: str | None = None,
 ) -> ClassificationReport:
     """用 LLM 分类项目中的所有函数。
 
     参数:
         graph: 项目结构图（包含函数源码和调用关系）
         trace_log: 可选的运行时追踪（提供类型信息，提升分类质量）
-        api_key: DeepSeek API Key（默认从环境变量读取）
+        api_key: LLM API Key（默认从环境变量读取）
         model: 模型名
-        base_url: API 地址
+        base_url: API 地址（默认火山方舟，可用 DEEPSEEK_BASE_URL 覆盖）
 
     返回:
         ClassificationReport 包含所有函数的分类结果
@@ -85,6 +85,11 @@ def classify_functions(
         raise ValueError(
             "未找到 DEEPSEEK_API_KEY -- 请在 .env 中设置或传入 api_key=..."
         )
+    base_url = (
+        base_url
+        or os.environ.get("DEEPSEEK_BASE_URL")
+        or "https://ark.cn-beijing.volces.com/api/coding/v3"
+    )
 
     client = OpenAI(api_key=api_key, base_url=base_url, timeout=LLM_CALL_TIMEOUT)
 

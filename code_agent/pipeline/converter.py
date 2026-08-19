@@ -78,6 +78,8 @@ class Converter:
         order = self._topo_sort(graph)
         converted: set[str] = set()          # 已转换的函数名
         converted_classes: set[str] = set()  # 已转换的类名
+        # 已转换依赖的真实 C++ 声明（函数名 -> 声明行），供调用方精确调用
+        converted_decls: dict[str, str] = {}
 
         for name in order:
             if name not in graph.functions:
@@ -160,8 +162,15 @@ class Converter:
 
             print(f"  转换 {name} ...", end=" ", flush=True)
             start = time.monotonic()
+            # 传入已转换依赖的真实声明，防止调用方猜错依赖签名（缺陷 6）
+            dep_signatures = {
+                d: converted_decls[d]
+                for d in (c for c in func.calls if c in graph.functions)
+                if d in converted_decls
+            }
             cpp_func = self.convert_function(
-                func, result, trace_log, output_dir, graph
+                func, result, trace_log, output_dir, graph,
+                dep_signatures=dep_signatures or None,
             )
             log(f"convert:{name}", start)
             report.functions[name] = cpp_func
@@ -173,6 +182,9 @@ class Converter:
                 ConversionStatus.REVIEWED,
             ):
                 converted.add(name)
+                decl = self._extract_declaration(cpp_func.header or "", name)
+                if decl:
+                    converted_decls[name] = decl
             print(cpp_func.status.value)
 
         return report
@@ -184,8 +196,13 @@ class Converter:
         trace_log: TraceLog | None,
         output_dir: str,
         graph: ProjectGraph,
+        dep_signatures: dict[str, str] | None = None,
     ) -> CppFunction:
-        """转换单个函数，运行完整的 generate->compile->test->review 循环。"""
+        """转换单个函数，运行完整的 generate->compile->test->review 循环。
+
+        dep_signatures: 已转换依赖函数名 -> 其 .h 中的真实声明行，
+            注入调用方 prompt，避免依赖签名不一致（缺陷 6）。
+        """
         name = func.name
         category = classification.category
         cpp_target = classification.cpp_target
@@ -211,6 +228,9 @@ class Converter:
         dependencies = [
             c for c in func.calls if c in graph.functions and c != name
         ]
+        # 落盘依赖：集成阶段做文件粒度检查（调用被跳过文件 -> 级联跳过），
+        # 避免 undefined reference
+        cpp_func.calls = list(dependencies)
         # 生成失败自动重试一次：服务端响应波动真实存在（main 生成实测 52~105s，
         # 硬超时后线程仍在跑），超时/异常多半是服务端波动而非 prompt 问题，
         # 直接重试大概率成功。两次都失败才判 FAILED。
@@ -222,6 +242,7 @@ class Converter:
                     func, category, cpp_target,
                     trace_log if needs_test else None,
                     dependencies=dependencies,
+                    dep_signatures=dep_signatures,
                 )
                 break
             except Exception as exc:
@@ -364,6 +385,12 @@ class Converter:
                 if c in graph.functions and c not in class_methods
             }
         )
+        # 落盘依赖（含本类方法，文件粒度下不影响）：集成阶段检查调用被跳过
+        # 文件时用，与 _convert_function 的 cpp_func.calls 口径一致
+        for m in methods:
+            cpp_funcs[m.name].calls = sorted(
+                {c for c in m.calls if c in graph.functions and c != m.name}
+            )
 
         # ---- 1. 生成整个类 ----
         # 分类提示：非 LLM 生成的方法（stub / cpp_builtin / cpp_library）告诉
@@ -509,8 +536,8 @@ class Converter:
             approved = False
             try:
                 header, source = repair_call(header, source, notes)
-            except TimeoutError as exc:
-                notes = f"{notes}\n[修复超时: {exc}]"
+            except Exception as exc:
+                notes = f"{notes}\n[修复失败: {exc}]"
                 return False, header, source, notes, approved, attempts
             attempts += 1
             ok, error = verify_call(header, source)
@@ -619,9 +646,9 @@ class Converter:
                         func, header, source, errors, category,
                         dependencies=dependencies,
                     )
-                except TimeoutError as exc:
+                except Exception as exc:
                     return False, header, source, test_source, (
-                        f"{errors}\n[repair 超时: {exc}]"
+                        f"{errors}\n[repair 失败: {exc}]"
                     ), attempts
                 header, source = code["header"], code["source"]
                 self._write_files(output_dir, safe_name, header, source, test_source)
@@ -654,10 +681,10 @@ class Converter:
                             func, header, source, errors, category,
                             dependencies=dependencies,
                         )
-                    except TimeoutError as exc:
+                    except Exception as exc:
                         test_result = TestResult(
                             passed=False,
-                            error=f"{errors}\n[repair 超时: {exc}]",
+                            error=f"{errors}\n[repair 失败: {exc}]",
                         )
                         return False, header, source, test_source, test_result, attempts
                     header, source = code["header"], code["source"]
@@ -691,10 +718,10 @@ class Converter:
                         func, header, source, error_msg, category,
                         dependencies=dependencies,
                     )
-                except TimeoutError as exc:
+                except Exception as exc:
                     test_result = TestResult(
                         passed=False,
-                        error=f"{error_msg}\n[repair 超时: {exc}]",
+                        error=f"{error_msg}\n[repair 失败: {exc}]",
                     )
                     return False, header, source, test_source, test_result, attempts
                 header, source = code["header"], code["source"]
@@ -726,9 +753,9 @@ class Converter:
                     code = self._generator.repair_class(
                         methods, cls, header, source, errors, dependencies
                     )
-                except TimeoutError as exc:
+                except Exception as exc:
                     return False, header, source, (
-                        f"{errors}\n[repair 超时: {exc}]"
+                        f"{errors}\n[repair 失败: {exc}]"
                     ), attempts
                 header, source = code["header"], code["source"]
                 self._write_files(output_dir, cls, header, source, "")
@@ -765,10 +792,10 @@ class Converter:
                             code = self._generator.repair_class(
                                 methods, cls, header, source, errors, dependencies
                             )
-                        except TimeoutError as exc:
+                        except Exception as exc:
                             results[m.name] = TestResult(
                                 passed=False,
-                                error=f"{errors}\n[repair 超时: {exc}]",
+                                error=f"{errors}\n[repair 失败: {exc}]",
                             )
                             return False, header, source, results, attempts
                         header, source = code["header"], code["source"]
@@ -796,10 +823,10 @@ class Converter:
                         code = self._generator.repair_class(
                             methods, cls, header, source, error_msg, dependencies
                         )
-                    except TimeoutError as exc:
+                    except Exception as exc:
                         results[m.name] = TestResult(
                             passed=False,
-                            error=f"{error_msg}\n[repair 超时: {exc}]",
+                            error=f"{error_msg}\n[repair 失败: {exc}]",
                         )
                         return False, header, source, results, attempts
                     header, source = code["header"], code["source"]
@@ -1073,6 +1100,28 @@ class Converter:
     def _safe_filename(name: str) -> str:
         """把函数名转为安全的文件名（类方法 ClassName.method -> ClassName_method）。"""
         return name.replace(".", "_")
+
+    @staticmethod
+    def _extract_declaration(header: str, name: str) -> str:
+        """从 .h 内容提取函数/方法的真实 C++ 声明行（供依赖方精确调用）。
+
+        只取声明主体：去掉尾部分号与常见包装（const、&、*、默认参数值）。
+        找不到返回空串（如 stub 抛异常形式仍可提取）。
+        """
+        for line in header.splitlines():
+            line = line.strip()
+            if not line or line.startswith(("#", "//", "/*", "*")):
+                continue
+            if line.startswith(("class ", "struct ")):
+                continue
+            if "(" not in line or ")" not in line:
+                continue
+            if name not in line:
+                continue
+            # 去掉尾部分号
+            decl = line.rstrip().rstrip(";").strip()
+            return decl
+        return ""
 
     @staticmethod
     def _class_base(name: str) -> str:
