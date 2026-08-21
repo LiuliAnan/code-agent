@@ -155,19 +155,29 @@ class Converter:
                         ConversionStatus.REVIEWED,
                     ):
                         converted.add(mname)
+                        # 注册方法声明（header 里是裸名，用点号后的短方法名匹配）
+                        decl = self._extract_declaration(
+                            cpp_func.header or "", mname.split(".")[-1]
+                        )
+                        if decl:
+                            converted_decls[mname] = decl
                     else:
                         all_ok = False
+                # 注册整类声明（含真实字段名），供依赖方（如 show 引用
+                # Rectangle.height_/length_）注入 ground truth，避免猜错字段名
+                if all_ok:
+                    sample = next(iter(class_funcs.values()))
+                    if sample.header:
+                        converted_decls[cls] = sample.header
                 print("OK" if all_ok else "FAILED")
                 continue
 
             print(f"  转换 {name} ...", end=" ", flush=True)
             start = time.monotonic()
             # 传入已转换依赖的真实声明，防止调用方猜错依赖签名（缺陷 6）
-            dep_signatures = {
-                d: converted_decls[d]
-                for d in (c for c in func.calls if c in graph.functions)
-                if d in converted_decls
-            }
+            dep_signatures = self._build_dep_signatures(
+                func.calls, graph, converted_decls
+            )
             cpp_func = self.convert_function(
                 func, result, trace_log, output_dir, graph,
                 dep_signatures=dep_signatures or None,
@@ -1127,6 +1137,32 @@ class Converter:
     def _class_base(name: str) -> str:
         """类方法名 Foo.bar -> Foo；普通函数原样返回。"""
         return name.split(".")[0] if "." in name else name
+
+    @classmethod
+    def _build_dep_signatures(
+        cls,
+        calls: list[str],
+        graph: "ProjectGraph",
+        converted_decls: dict[str, str],
+    ) -> dict[str, str]:
+        """构建依赖签名注入表：依赖名 -> 已转换的真实声明。
+
+        方法依赖（Foo.bar）会先注入父类声明（真实字段名），再注入方法声明；
+        否则 LLM 只能靠猜（py2many 实测猜成 height 而实际字段是 height_）。
+        只收集项目内已转换的依赖（converted_decls 里才查得到）。
+        """
+        dep_signatures: dict[str, str] = {}
+        for d in (c for c in calls if c in graph.functions):
+            parts: list[str] = []
+            if "." in d:
+                base = cls._class_base(d)
+                if base in converted_decls:
+                    parts.append(converted_decls[base])
+            if d in converted_decls:
+                parts.append(converted_decls[d])
+            if parts:
+                dep_signatures[d] = "\n".join(parts)
+        return dep_signatures
 
     @staticmethod
     def _dep_file_name(dep: str) -> str:

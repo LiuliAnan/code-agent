@@ -25,6 +25,30 @@ class _FunctionExtractor(ast.NodeVisitor):
         self._class_names = class_names or set()
         self._current_class: str | None = None
         self._functions: dict[str, FuncSymbol] = {}
+        self._aliases: dict[str, str] = {}  # import 别名: 调用名 -> 真实名
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        """记录 import 别名：from rect import show as rect_show -> rect_show -> show。
+
+        修复缺陷 8：别名调用（rect_show()）与函数定义名（show）对不上时
+        依赖边丢失，LLM 会因"不是列出的依赖"而跳过调用（py2many 实测
+        main.cpp 注释 `// rect_show() omitted (not a listed dependency)`）。
+        """
+        for alias in node.names:
+            name = alias.name
+            if name == "*":
+                continue
+            asname = alias.asname or name
+            if asname != name:
+                self._aliases[asname] = name
+        # 不深入：ImportFrom 无嵌套子节点
+
+    def visit_Import(self, node: ast.Import) -> None:
+        """记录模块别名：import numpy as np -> np -> numpy（供 m.fn() 解析）。"""
+        for alias in node.names:
+            if alias.asname:
+                self._aliases[alias.asname] = alias.name
+        # 不深入
 
     @property
     def functions(self) -> dict[str, FuncSymbol]:
@@ -75,6 +99,7 @@ class _FunctionExtractor(ast.NodeVisitor):
         var_types: dict[str, str] = {}  # 局部变量名 -> 类名（x = Foo(...)）
         class_names = self._class_names
         current_class = self._current_class
+        aliases = self._aliases
 
         class _CallWalker(ast.NodeVisitor):
             """按语句顺序遍历，维护变量类型信息，收集函数调用。"""
@@ -125,8 +150,8 @@ class _FunctionExtractor(ast.NodeVisitor):
             def _record_call(self, n: ast.Call) -> None:
                 func = n.func
                 if isinstance(func, ast.Name):
-                    # 直接调用: foo()
-                    calls.add(func.id)
+                    # 直接调用: foo() —— 先解析 import 别名（from x import foo as bar）
+                    calls.add(aliases.get(func.id, func.id))
                 elif isinstance(func, ast.Attribute):
                     attr = func.attr
                     value = func.value

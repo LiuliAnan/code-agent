@@ -206,6 +206,16 @@ LLM 生成的单元测试不可信——让同一个 LLM 写实现又写测试�
 `main` 生成 prompt 重（依赖多）时，服务端响应偶发 >180s。已通过重试 + 兜底保证不崩溃
 （见难点 5-C），并实测切换 DeepSeek 官方 API 后 `main` 51~57s 一次生成成功，超时未复现。
 
+### 难点 7：依赖信息缺失导致 LLM 猜错（2026-08-21 重跑全量测试暴露）
+
+端到端重跑 sudoku / py2many 时发现三个「依赖信息缺失 → LLM 靠猜」缺陷：
+
+| # | 现象 | 根因 | 方案 | 验证 |
+|---|------|------|------|------|
+| 7 | py2many `show` 引用 `r2.height`，类字段实际是 `height_`（且被 LLM 放进 `private:`） | 类方法声明从未注册进 `converted_decls`（`_extract_declaration` 用 `name in line` 匹配，带点名 `Rectangle.is_square` 匹配不上裸声明 `is_square`）；依赖方只拿到函数签名、不知道类字段 | `_build_dep_signatures`：方法依赖先注入父类整类声明再注入方法声明；类生成/修复 prompt 强制字段公有、命名对齐 Python 属性 | 单测 `test_class_decl_injection.py`；py2many 13/13 + 集成全 True |
+| 8 | sudoku main.cpp 把 `solve_sudoku` 又完整实现一遍（已 include 头文件）→ `multiple definition` 链接错误 | LLM 忽略"依赖已定义在别处"的提示，自行重定义（转换阶段单测全过，集成才暴露） | 生成 prompt 显式禁止重定义列出的依赖（否则 multiple definition） | 重跑 sudoku 4/4 + 集成全 True |
+| 9 | py2many main.cpp 注释 `// rect_show() omitted (not a listed dependency)` 漏调 show → 集成输出缺 `1\n2` | `from rect import show as rect_show` 的别名未解析：AST 记裸名 `rect_show`，与函数定义名 `show` 对不上，依赖边丢失 | parser 收集 `import`/`from ... import` 别名映射，`ast.Name` 调用先解析别名 | 单测 `test_parser_alias.py`；py2many main 已调用 show() |
+
 ---
 
 ## 五、测试与验证
@@ -224,12 +234,15 @@ python tests/test_integrator_deps.py   # 缺陷 D：集成依赖闭包检查
 |------|------|------|--------|
 | `test_fixture`（内置 7 文件/12 函数） | 12 函数 | **12/12 reviewed + 集成全 True** | 基础基线、类型守卫、入口 |
 | `test_fixture_sudoku`（真实项目，2 文件） | 4 函数 | **4/4 reviewed + 集成全 True** | 真实项目、回溯数独 |
-| `test_fixture_py2many`（py2many 示例，6 文件） | 13 函数 | 12/13（缺陷 B/C/D 实证） | 多文件、类、dict 操作 |
+| `test_fixture_py2many`（py2many 示例，6 文件） | 13 函数 | **13/13 reviewed + 集成全 True** | 多文件、类、dict、import 别名 |
 | `test_fixture_ga`（真实 GA 项目，2 文件） | 11 函数 | 6/11（暴露缺陷 A） | 随机数、非确定性 |
 | `test_fixture_cart`（购物车，3 文件） | 7 函数 | **7/7 reviewed + 集成全 True** | 多文件跨文件调用链、类单元、tuple+float |
 
-驱动脚本统一四阶段（`free`/`llm`/`integrate`/`all`），产物落 `tests/test_fixture_*_cpp`
-（已被 `*_cpp/` gitignore 忽略）：
+> GA 的 6/11 是**预期失败**：该夹具是真实随机数项目（`np.random`），非确定性函数
+> 无法用固定断言验证（缺陷 A 检测后保守跳过），用于暴露而非回归。
+
+驱动脚本统一五阶段（`free`/`llm`/`integrate`/`report`/`all`），产物落
+`tests/test_fixture_*_cpp`（已被 `*_cpp/` gitignore 忽略）：
 
 ```bash
 python tests/run_pipeline_verify.py all        # 内置夹具（12/12 基线）
@@ -237,6 +250,14 @@ python tests/run_cart_pipeline.py all          # 多文件夹具（购物车）
 python tests/run_sudoku_pipeline.py all        # sudoku
 python tests/run_py2many_pipeline.py all       # py2many
 python tests/run_ga_pipeline.py all            # GA
+```
+
+`report` 阶段只读已持久化的流水线产物（不重跑任何阶段），生成中文转换报告
+（`report_cn.md`；加 `--llm` 追加 DeepSeek 深度分析 `report_cn_llm.md`，吃 ~4k token）：
+
+```bash
+python tests/run_xx_pipeline.py report         # 静态中文报告（确定性，秒级）
+python tests/run_xx_pipeline.py report --llm   # 追加 LLM 深度分析（失败原因/改进建议）
 ```
 
 > 端到端依赖真实 LLM 调用（每轮约 3 万 token），结果受服务波动影响，个别函数可能
@@ -317,7 +338,8 @@ code_agent/
 │   ├── cpp_tester.py   # 阶段5: 编译与测试执行（确定性）
 │   ├── converter.py    # 阶段5: 转换编排 + 类型守卫
 │   ├── integrator.py   # 阶段6: 集成（依赖检查 + 构建 + 输出比对）
-│   ├── reporter.py     # 阶段7: Markdown 报告
+│   ├── reporter.py     # 阶段7: 英文/数字标题 Markdown 报告
+│   ├── cn_reporter.py  # 阶段7: 中文报告（静态 + 可选 LLM 深度分析）
 │   └── timeouts.py     # 各步骤集中超时配置
 ├── models/             # pydantic 数据模型
 │   ├── function.py     # FuncSymbol

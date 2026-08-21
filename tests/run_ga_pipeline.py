@@ -4,6 +4,7 @@
     python tests/run_ga_pipeline.py free       # 只跑免费阶段：解析/插桩/黄金运行
     python tests/run_ga_pipeline.py llm        # 跑 LLM 阶段：分类 + 转换
     python tests/run_ga_pipeline.py integrate  # 集成：构建 + 运行 + 输出比对
+    python tests/run_ga_pipeline.py report [--llm]  # 中文转换报告（--llm 追加 LLM 深度分析）
     python tests/run_ga_pipeline.py all        # 全流程（默认）
 
 产物落 tests/test_fixture_ga_cpp（已被 *_cpp/ gitignore 忽略）。
@@ -101,10 +102,54 @@ def stage_integrate():
         json.dump(result.model_dump(), f, indent=2, ensure_ascii=False)
 
 
+def stage_report() -> None:
+    """生成中文转换报告（report_cn.md；加 --llm 生成 LLM 深度分析 report_cn_llm.md）。
+
+    只读取已持久化的流水线产物（不重跑任何阶段）。
+    """
+    from code_agent.pipeline.cn_reporter import CnReportLlm, CnReporter
+
+    project_name = os.path.basename(os.path.abspath(FIXTURE))
+    reporter = CnReporter()
+    content = reporter.generate(
+        project_name=project_name, fixture_dir=FIXTURE, cpp_dir=OUT
+    )
+    report_path = os.path.join(OUT, "report_cn.md")
+    with open(report_path, "w", encoding="utf-8") as f:
+        f.write(content)
+    print(f"中文报告已生成: {report_path}")
+
+    if "--llm" in sys.argv:
+        try:
+            analyzer = CnReportLlm()
+            llm_content = analyzer.analyze(
+                project_name=project_name, fixture_dir=FIXTURE, cpp_dir=OUT
+            )
+            llm_path = os.path.join(OUT, "report_cn_llm.md")
+            with open(llm_path, "w", encoding="utf-8") as f:
+                f.write(llm_content)
+            print(f"LLM 深度分析已生成: {llm_path}")
+        except Exception as exc:
+            # 可选阶段：任何失败（如未配置 API Key）都不应中断脚本
+            print(f"LLM 深度分析失败（已跳过）: {exc}")
+
+
 def main() -> None:
     os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     os.makedirs(OUT, exist_ok=True)
     stage = sys.argv[1] if len(sys.argv) > 1 else "all"
+
+    if stage == "report":
+        # --llm 只在 report 阶段有意义
+        if "--llm" not in sys.argv and len(sys.argv) > 2:
+            print("注意: 未知参数 %r，忽略（--llm 仅在 report 阶段有意义）" % sys.argv[2:])
+        token_usage.reset()
+        stage_report()
+        print(f"\n{token_usage.summary()}")
+        return
+
+    if "--llm" in sys.argv:
+        print("注意: --llm 只在 report 阶段有意义，此处忽略。")
 
     if stage in ("free", "all", "llm"):
         # 免费阶段确定性、无 API，llm/all 也先跑一遍拿 graph + trace

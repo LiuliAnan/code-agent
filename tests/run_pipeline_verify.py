@@ -31,11 +31,55 @@ OUT = os.path.join("tests", "test_fixture_cpp")
 ENTRY = "main"
 
 
+def stage_report() -> None:
+    """生成中文转换报告（report_cn.md；加 --llm 生成 LLM 深度分析 report_cn_llm.md）。
+
+    只读取已持久化的流水线产物（不重跑任何阶段）。
+    """
+    from code_agent.pipeline.cn_reporter import CnReportLlm, CnReporter
+
+    project_name = os.path.basename(os.path.abspath(FIXTURE))
+    reporter = CnReporter()
+    content = reporter.generate(
+        project_name=project_name, fixture_dir=FIXTURE, cpp_dir=OUT
+    )
+    report_path = os.path.join(OUT, "report_cn.md")
+    with open(report_path, "w", encoding="utf-8") as f:
+        f.write(content)
+    print(f"中文报告已生成: {report_path}")
+
+    if "--llm" in sys.argv:
+        try:
+            analyzer = CnReportLlm()
+            llm_content = analyzer.analyze(
+                project_name=project_name, fixture_dir=FIXTURE, cpp_dir=OUT
+            )
+            llm_path = os.path.join(OUT, "report_cn_llm.md")
+            with open(llm_path, "w", encoding="utf-8") as f:
+                f.write(llm_content)
+            print(f"LLM 深度分析已生成: {llm_path}")
+        except Exception as exc:
+            # 可选阶段：任何失败（如未配置 API Key）都不应中断脚本
+            print(f"LLM 深度分析失败（已跳过）: {exc}")
+
+
 def main() -> None:
     # 无论从哪个目录运行，先切到项目根。Windows 上 rmtree 要求目标目录
     # 不被任何进程的 cwd 占用，若从 tests/test_fixture_cpp/ 下运行会被
     # 当作占用而 WinError 32（"另一个程序正在使用此文件"）。
     os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+    # report 阶段：只生成中文转换报告（默认 all 行为不变）
+    if len(sys.argv) > 1 and sys.argv[1] == "report":
+        if "--llm" not in sys.argv and len(sys.argv) > 2:
+            print("注意: 未知参数 %r，忽略（--llm 仅在 report 阶段有意义）" % sys.argv[2:])
+        token_usage.reset()
+        stage_report()
+        print(f"\n{token_usage.summary()}")
+        return
+
+    if "--llm" in sys.argv:
+        print("注意: --llm 只在 report 阶段有意义，此处忽略。")
 
     print("== 1/5 解析项目 ==")
     graph = parse_project(FIXTURE, ENTRY)

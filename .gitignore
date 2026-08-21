@@ -16,3 +16,6 @@ tasks.json
 *_cpp/
 cpp_output/
 classification.json
+
+# 端到端验证日志
+*.log

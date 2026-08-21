@@ -122,6 +122,11 @@ with ALL listed methods, using #pragma once.
 ClassName::method(...).
 - If dependencies are listed, those functions are defined in separate files: \
 #include their headers, do NOT redefine them.
+- Member fields must MIRROR the Python attributes: Python class/dataclass \
+attributes are PUBLIC (external code accesses them directly, e.g. `r.height`), \
+so keep fields PUBLIC and name them the same as the Python attributes. Only add \
+a trailing underscore if the plain name collides with a method name. Do NOT put \
+data fields in a private section.
 - Do NOT generate any test code.
 
 Output a JSON object:
@@ -342,7 +347,9 @@ class CodeGenerator:
             f"Error:\n{error}\n\n"
             f"Current header:\n{header}\n\n"
             f"Current source:\n{source}\n\n"
-            "Fix the code. Only define the class."
+            "Fix the code. Only define the class. Keep member fields PUBLIC and "
+            "named after the Python attributes (external code accesses them "
+            "directly); do not move fields into a private section."
         )
 
         return self._call_code_with_retry(
@@ -406,6 +413,12 @@ class CodeGenerator:
                 for d in dependencies:
                     if d in dep_signatures:
                         lines.append(f"  {dep_signatures[d]}")
+                lines.append(
+                    "IMPORTANT: the dependency functions above are ALREADY DEFINED "
+                    "in their own .cpp files. Do NOT redefine them in this file - "
+                    "#include their headers and only CALL them. Redefining a listed "
+                    "dependency causes 'multiple definition' link errors."
+                )
 
         lines.append("")
 
