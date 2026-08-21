@@ -4,12 +4,12 @@ GA 的 random.choice/np.random 函数同输入多次调用返回不同输出，s
 按 (输入,输出) 整体去重会生成互斥断言 -> 修复后检测"同一输入组合产生多个不同
 输出"即返回空列表，调用方保守跳过数值测试。
 
-跑法：python tests/test_nondet.py
+跑法：python 测试/单元测试/test_nondet.py
 """
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from code_agent.models.trace import ArgTrace, FuncCallTrace, TraceLog
 from code_agent.pipeline.test_builder import sample_test_cases

@@ -12,13 +12,13 @@
 
 | 文件 | 函数 |
 |------|------|
-| [fib.py](../tests/test_fixture/fib.py) | `fib` |
-| [builtin_ops.py](../tests/test_fixture/builtin_ops.py) | `default_builtins` |
-| [dict_utils.py](../tests/test_fixture/dict_utils.py) | `implicit_keys`, `explicit_keys`, `dict_values`, `return_dict_index_str`, `return_dict_index_int` |
-| [sort_utils.py](../tests/test_fixture/sort_utils.py) | `bubble_sort` |
-| [string_utils.py](../tests/test_fixture/string_utils.py) | `str_methods` |
-| [shapes.py](../tests/test_fixture/shapes.py) | `Foo.bar`, `Foo.baz` |
-| [main.py](../tests/test_fixture/main.py) | `main`（驱动，跨模块调用） |
+| [fib.py](../测试/夹具/内置基线/fib.py) | `fib` |
+| [builtin_ops.py](../测试/夹具/内置基线/builtin_ops.py) | `default_builtins` |
+| [dict_utils.py](../测试/夹具/内置基线/dict_utils.py) | `implicit_keys`, `explicit_keys`, `dict_values`, `return_dict_index_str`, `return_dict_index_int` |
+| [sort_utils.py](../测试/夹具/内置基线/sort_utils.py) | `bubble_sort` |
+| [string_utils.py](../测试/夹具/内置基线/string_utils.py) | `str_methods` |
+| [shapes.py](../测试/夹具/内置基线/shapes.py) | `Foo.bar`, `Foo.baz` |
+| [main.py](../测试/夹具/内置基线/main.py) | `main`（驱动，跨模块调用） |
 
 ## 期望输出（Python golden run）
 
@@ -167,5 +167,5 @@ if (fib(0) != 5) { ok = false; }   // 期望值 5 — 非 Python 真实输出
 跳过文件   = 2 个（Foo_bar.cpp, Foo_baz.cpp）
 运行成功   = True
 输出匹配   = False
-可执行文件 = tests/test_fixture_cpp/test_fixture.exe
+可执行文件 = 测试/转换产物/内置基线_cpp/test_fixture.exe
 ```

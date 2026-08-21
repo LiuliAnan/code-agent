@@ -5,12 +5,12 @@ height/length）-> 读未初始化字段 + 交替断言必败。修复后从 tra
 （"Rectangle(height=3, length=4)"）解析构造实参，每 case 独立实例化；
 解析不出 -> 默认构造回退（零回归）；确认带参但解析失败 -> 保守跳过。
 
-跑法：python tests/test_class_prelude.py
+跑法：python 测试/单元测试/test_class_prelude.py
 """
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from code_agent.pipeline.test_builder import build_test_source, _parse_self_args
 

@@ -5,14 +5,14 @@ show.cpp 会 undefined reference。修复后 _collect_source_files 依据
 conversion_report 里落盘的 calls 做文件粒度闭包依赖检查，把"调用被跳过文件"
 的源文件移入 skipped，并记录原因。
 
-跑法：python tests/test_integrator_deps.py
+跑法：python 测试/单元测试/test_integrator_deps.py
 """
 import os
 import shutil
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from code_agent.models.conversion import (
     ConversionReport,

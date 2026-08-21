@@ -1,19 +1,19 @@
-"""新夹具（Simple-Genetic-Algorithm 字符串遗传算法）端到端流水线驱动。
+"""新夹具（py2many 示例集）端到端流水线驱动。
 
 用法：
-    python tests/run_ga_pipeline.py free       # 只跑免费阶段：解析/插桩/黄金运行
-    python tests/run_ga_pipeline.py llm        # 跑 LLM 阶段：分类 + 转换
-    python tests/run_ga_pipeline.py integrate  # 集成：构建 + 运行 + 输出比对
-    python tests/run_ga_pipeline.py report [--llm]  # 中文转换报告（--llm 追加 LLM 深度分析）
-    python tests/run_ga_pipeline.py all        # 全流程（默认）
+    python 测试/驱动脚本/run_py2many_pipeline.py free       # 只跑免费阶段：解析/插桩/黄金运行
+    python 测试/驱动脚本/run_py2many_pipeline.py llm        # 跑 LLM 阶段：分类 + 转换
+    python 测试/驱动脚本/run_py2many_pipeline.py integrate  # 集成：构建 + 运行 + 输出比对
+    python 测试/驱动脚本/run_py2many_pipeline.py report [--llm]  # 中文转换报告（--llm 追加 LLM 深度分析）
+    python 测试/驱动脚本/run_py2many_pipeline.py all        # 全流程（默认）
 
-产物落 tests/test_fixture_ga_cpp（已被 *_cpp/ gitignore 忽略）。
+产物落 测试/转换产物/py2many示例_cpp（已被 *_cpp/ gitignore 忽略）。
 """
 import json
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from dotenv import load_dotenv
 
@@ -27,8 +27,8 @@ from code_agent.pipeline.instrumenter import instrument_project
 from code_agent.pipeline.integrator import Integrator
 from code_agent.pipeline.parser import dump_graph_json, parse_project
 
-FIXTURE = os.path.join("tests", "test_fixture_ga")
-OUT = os.path.join("tests", "test_fixture_ga_cpp")
+FIXTURE = os.path.join("测试", "夹具", "py2many示例")
+OUT = os.path.join("测试", "转换产物", "py2many示例_cpp")
 ENTRY = "main"
 
 
@@ -41,8 +41,6 @@ def stage_free():
     dump_graph_json(graph, os.path.join(OUT, "project_graph.json"))
 
     print("== 2/4 插桩 + 黄金运行 ==")
-    # instrument_project 的映射键随入参的绝对/相对形态变化，统一用绝对路径
-    # （ConvertProjectTool 也是先 abspath，见 tools/convert_project.py）
     fixture_abs = os.path.abspath(FIXTURE)
     instrumented = instrument_project(fixture_abs, os.path.join(OUT, "instrumented"))
     if not instrumented:
@@ -135,7 +133,7 @@ def stage_report() -> None:
 
 
 def main() -> None:
-    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    os.chdir(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     os.makedirs(OUT, exist_ok=True)
     stage = sys.argv[1] if len(sys.argv) > 1 else "all"
 
@@ -152,7 +150,6 @@ def main() -> None:
         print("注意: --llm 只在 report 阶段有意义，此处忽略。")
 
     if stage in ("free", "all", "llm"):
-        # 免费阶段确定性、无 API，llm/all 也先跑一遍拿 graph + trace
         graph, trace_log = stage_free()
         token_usage.reset()
         if stage == "free":

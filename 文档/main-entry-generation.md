@@ -1,6 +1,6 @@
 # main 入口函数转换缺陷 —— 依赖函数类型信息缺失导致 LLM 猜错
 
-> 记录时间：2026-08-12　来源：`tests/test_fixture/` 夹具端到端测试（第 5 轮）
+> 记录时间：2026-08-12　来源：`测试/夹具/内置基线/` 夹具端到端测试（第 5 轮）
 > 关联：[pipeline-defects.md](pipeline-defects.md)（既有缺陷）、[test-fixture-results.md](test-fixture-results.md)
 
 ## 背景
@@ -35,7 +35,7 @@ LLM 只能靠函数名猜类型。
 
 **2. 函数名有误导性，恰好踩中猜测盲区。**
 
-Python 源码（[dict_utils.py](../tests/test_fixture/dict_utils.py)）：
+Python 源码（[dict_utils.py](../测试/夹具/内置基线/dict_utils.py)）：
 
 ```python
 def implicit_keys():

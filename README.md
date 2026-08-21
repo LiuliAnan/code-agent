@@ -46,7 +46,7 @@
 ```
 
 「转换 Python 项目」只是其中一个工具（`convert_project`）触发的子任务——整个流水线
-也可被独立驱动（见 `tests/run_*_pipeline.py`），不依赖 Agent 循环。
+也可被独立驱动（见 `测试/驱动脚本/run_*_pipeline.py`），不依赖 Agent 循环。
 
 ---
 
@@ -151,7 +151,7 @@ LLM 生成的单元测试不可信——让同一个 LLM 写实现又写测试�
 
 ## 四、难点解决（踩过的坑 → 方案 → 验证）
 
-> 详细过程见 [docs/](docs/) 三份文档：`pipeline-defects.md`、`main-entry-generation.md`、
+> 详细过程见 [文档/](文档/) 三份文档：`pipeline-defects.md`、`main-entry-generation.md`、
 > `test-fixture-results.md`。
 
 ### 难点 1：test oracle paradox —— 测试被 LLM 重写自洽，假通过
@@ -223,41 +223,41 @@ LLM 生成的单元测试不可信——让同一个 LLM 写实现又写测试�
 ### 单元测试（无 LLM，秒级）
 
 ```bash
-python tests/test_nondet.py            # 缺陷 A：非确定性检测
-python tests/test_class_prelude.py     # 缺陷 B：无默认构造类实例化
-python tests/test_integrator_deps.py   # 缺陷 D：集成依赖闭包检查
+python 测试/单元测试/test_nondet.py            # 缺陷 A：非确定性检测
+python 测试/单元测试/test_class_prelude.py     # 缺陷 B：无默认构造类实例化
+python 测试/单元测试/test_integrator_deps.py   # 缺陷 D：集成依赖闭包检查
 ```
 
 ### 端到端夹具（调 LLM，分钟级）
 
 | 夹具 | 规模 | 结果 | 覆盖点 |
 |------|------|------|--------|
-| `test_fixture`（内置 7 文件/12 函数） | 12 函数 | **12/12 reviewed + 集成全 True** | 基础基线、类型守卫、入口 |
-| `test_fixture_sudoku`（真实项目，2 文件） | 4 函数 | **4/4 reviewed + 集成全 True** | 真实项目、回溯数独 |
-| `test_fixture_py2many`（py2many 示例，6 文件） | 13 函数 | **13/13 reviewed + 集成全 True** | 多文件、类、dict、import 别名 |
-| `test_fixture_ga`（真实 GA 项目，2 文件） | 11 函数 | 6/11（暴露缺陷 A） | 随机数、非确定性 |
-| `test_fixture_cart`（购物车，3 文件） | 7 函数 | **7/7 reviewed + 集成全 True** | 多文件跨文件调用链、类单元、tuple+float |
+| `内置基线`（内置 7 文件/12 函数） | 12 函数 | **12/12 reviewed + 集成全 True** | 基础基线、类型守卫、入口 |
+| `数独`（真实项目，2 文件） | 4 函数 | **4/4 reviewed + 集成全 True** | 真实项目、回溯数独 |
+| `py2many示例`（py2many 示例，6 文件） | 13 函数 | **13/13 reviewed + 集成全 True** | 多文件、类、dict、import 别名 |
+| `遗传算法`（真实 GA 项目，2 文件） | 11 函数 | 6/11（暴露缺陷 A） | 随机数、非确定性 |
+| `购物车`（购物车，3 文件） | 7 函数 | **7/7 reviewed + 集成全 True** | 多文件跨文件调用链、类单元、tuple+float |
 
 > GA 的 6/11 是**预期失败**：该夹具是真实随机数项目（`np.random`），非确定性函数
 > 无法用固定断言验证（缺陷 A 检测后保守跳过），用于暴露而非回归。
 
 驱动脚本统一五阶段（`free`/`llm`/`integrate`/`report`/`all`），产物落
-`tests/test_fixture_*_cpp`（已被 `*_cpp/` gitignore 忽略）：
+`测试/转换产物/*_cpp/`（已被 `*_cpp/` gitignore 忽略）：
 
 ```bash
-python tests/run_pipeline_verify.py all        # 内置夹具（12/12 基线）
-python tests/run_cart_pipeline.py all          # 多文件夹具（购物车）
-python tests/run_sudoku_pipeline.py all        # sudoku
-python tests/run_py2many_pipeline.py all       # py2many
-python tests/run_ga_pipeline.py all            # GA
+python 测试/驱动脚本/run_pipeline_verify.py all   # 内置夹具（12/12 基线）
+python 测试/驱动脚本/run_cart_pipeline.py all     # 多文件夹具（购物车）
+python 测试/驱动脚本/run_sudoku_pipeline.py all   # sudoku
+python 测试/驱动脚本/run_py2many_pipeline.py all  # py2many
+python 测试/驱动脚本/run_ga_pipeline.py all       # GA
 ```
 
 `report` 阶段只读已持久化的流水线产物（不重跑任何阶段），生成中文转换报告
 （`report_cn.md`；加 `--llm` 追加 DeepSeek 深度分析 `report_cn_llm.md`，吃 ~4k token）：
 
 ```bash
-python tests/run_xx_pipeline.py report         # 静态中文报告（确定性，秒级）
-python tests/run_xx_pipeline.py report --llm   # 追加 LLM 深度分析（失败原因/改进建议）
+python 测试/驱动脚本/run_xx_pipeline.py report         # 静态中文报告（确定性，秒级）
+python 测试/驱动脚本/run_xx_pipeline.py report --llm   # 追加 LLM 深度分析（失败原因/改进建议）
 ```
 
 > 端到端依赖真实 LLM 调用（每轮约 3 万 token），结果受服务波动影响，个别函数可能
@@ -349,8 +349,18 @@ code_agent/
 │   ├── conversion.py   # 转换模型（CppFunction.calls 依赖字段）
 │   └── integration.py  # 集成模型
 ├── main.py             # 交互式入口
-├── docs/               # 难点分析与测试记录
-└── tests/              # 单测 + 端到端驱动 + 夹具
+├── 测试/
+│   ├── 驱动脚本/       # run_*.py 端到端驱动（5 个）
+│   ├── 单元测试/       # test_*.py 定向单测（7 个）
+│   ├── 夹具/
+│   │   ├── 内置基线/   # 基础基线（12 函数）
+│   │   ├── 购物车/     # 多文件跨文件调用链
+│   │   ├── 数独/       # 真实回溯数独项目
+│   │   ├── 遗传算法/   # 真实 GA 随机数项目（暴露缺陷 A）
+│   │   └── py2many示例/ # py2many 官方示例（类/dict/别名）
+│   ├── 转换产物/       # *_cpp + *_instrumented（gitignored 生成物）
+│   └── 验证日志/       # *.log 端到端验证日志（gitignored）
+└── 文档/               # 难点分析与测试记录（3 份 md）
 ```
 
 ## 九、依赖

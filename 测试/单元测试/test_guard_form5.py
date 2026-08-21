@@ -9,12 +9,12 @@
 标量（bool）被当容器迭代 -> 整段改写为直接输出；
 容器（list）被误加 * 解引用 -> 去星号。
 
-跑法：python tests/test_guard_form5.py
+跑法：python 测试/单元测试/test_guard_form5.py
 """
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from code_agent.models.function import FuncSymbol
 from code_agent.models.trace import ArgTrace, FuncCallTrace, TraceLog

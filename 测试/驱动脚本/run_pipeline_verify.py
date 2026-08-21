@@ -11,8 +11,8 @@ import shutil
 import sys
 
 # 项目根加入 sys.path：允许从任意目录运行（否则依赖"在项目根运行"
-# 的隐式假设，从 tests/ 等子目录会 ModuleNotFoundError: code_agent）
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# 的隐式假设，从 测试/ 等子目录会 ModuleNotFoundError: code_agent）
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from dotenv import load_dotenv
 
@@ -26,8 +26,8 @@ from code_agent.pipeline.instrumenter import instrument_project
 from code_agent.pipeline.integrator import Integrator
 from code_agent.pipeline.parser import parse_project
 
-FIXTURE = os.path.join("tests", "test_fixture")
-OUT = os.path.join("tests", "test_fixture_cpp")
+FIXTURE = os.path.join("测试", "夹具", "内置基线")
+OUT = os.path.join("测试", "转换产物", "内置基线_cpp")
 ENTRY = "main"
 
 
@@ -65,9 +65,9 @@ def stage_report() -> None:
 
 def main() -> None:
     # 无论从哪个目录运行，先切到项目根。Windows 上 rmtree 要求目标目录
-    # 不被任何进程的 cwd 占用，若从 tests/test_fixture_cpp/ 下运行会被
+    # 不被任何进程的 cwd 占用，若从 测试/转换产物/内置基线_cpp/ 下运行会被
     # 当作占用而 WinError 32（"另一个程序正在使用此文件"）。
-    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    os.chdir(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
     # report 阶段：只生成中文转换报告（默认 all 行为不变）
     if len(sys.argv) > 1 and sys.argv[1] == "report":

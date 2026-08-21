@@ -1,9 +1,9 @@
 """守卫端到端编译验证：真实磁盘 main.cpp + 真实依赖，编译运行对比 Python golden。
 
-用上次失败回归的磁盘产物（tests/test_fixture_cpp/main.cpp，含第 5 种形态
+用上次失败回归的磁盘产物（测试/转换产物/内置基线_cpp/main.cpp，含第 5 种形态
 auto&& ik + *ik 解引用 bool）跑守卫，验证改写后能编译、输出与 Python 一致。
 
-跑法：python tests/test_guard_form5_compile.py
+跑法：python 测试/单元测试/test_guard_form5_compile.py
 """
 import os
 import shutil
@@ -11,18 +11,18 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from code_agent.models.function import FuncSymbol
 from code_agent.models.trace import ArgTrace, FuncCallTrace, TraceLog
 from code_agent.pipeline.converter import Converter
 
-OUT = os.path.join("tests", "test_fixture_cpp")
-FIXTURE = os.path.join("tests", "test_fixture")
+OUT = os.path.join("测试", "转换产物", "内置基线_cpp")
+FIXTURE = os.path.join("测试", "夹具", "内置基线")
 
 
 def main() -> None:
-    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    os.chdir(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     if not os.path.exists(os.path.join(OUT, "main.cpp")):
         print("缺少磁盘 main.cpp，跳过编译验证（重跑回归后会重新生成）")
         return

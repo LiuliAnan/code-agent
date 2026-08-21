@@ -927,7 +927,7 @@ class Converter:
     def _apply_type_guard(source: str, func: FuncSymbol, trace_log: TraceLog | None) -> str:
         """确定性类型守卫（证据驱动，不依赖 LLM 猜对类型）。
 
-        问题背景（docs/main-entry-generation.md）：LLM 生成 main 时看到多个相似的
+        问题背景（文档/main-entry-generation.md）：LLM 生成 main 时看到多个相似的
         keys/values 打印语句，统一套用 print_container() 模式，忽略 prompt 里注入的
         依赖返回类型提示，把返回 bool 的函数（implicit_keys/explicit_keys/dict_values）
         当容器 range-for 迭代，编译报 'begin' was not declared with Container=bool。

@@ -1,20 +1,24 @@
-"""新夹具（kying18/sudoku 回溯数独）端到端流水线驱动。
+"""多文件项目（购物车结算 cart/discount）端到端流水线驱动。
+
+3 个文件 6 个函数单元：discount.py ×2、cart.py ×3（含 Cart 类 2 方法）、
+main.py ×1；文件间调用链 main -> cart -> discount（验证多文件解析、
+跨文件依赖、集成链接）。
 
 用法：
-    python tests/run_sudoku_pipeline.py free       # 只跑免费阶段：解析/插桩/黄金运行
-    python tests/run_sudoku_pipeline.py llm        # 跑 LLM 阶段：分类 + 转换
-    python tests/run_sudoku_pipeline.py integrate  # 集成：构建 + 运行 + 输出比对
-    python tests/run_sudoku_pipeline.py report [--llm]  # 中文转换报告（--llm 追加 LLM 深度分析）
-    python tests/run_sudoku_pipeline.py all        # 全流程（默认）
+    python 测试/驱动脚本/run_cart_pipeline.py free       # 只跑免费阶段：解析/插桩/黄金运行
+    python 测试/驱动脚本/run_cart_pipeline.py llm        # 跑 LLM 阶段：分类 + 转换
+    python 测试/驱动脚本/run_cart_pipeline.py integrate  # 集成：构建 + 运行 + 输出比对
+    python 测试/驱动脚本/run_cart_pipeline.py report [--llm]  # 中文转换报告（--llm 追加 LLM 深度分析）
+    python 测试/驱动脚本/run_cart_pipeline.py all        # 全流程（默认）
 
-产物落 tests/test_fixture_sudoku_cpp（已被 *_cpp/ gitignore 忽略）。
+产物落 测试/转换产物/购物车_cpp（已被 *_cpp/ gitignore 忽略）。
 """
 import json
 import os
 import shutil
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from dotenv import load_dotenv
 
@@ -28,8 +32,8 @@ from code_agent.pipeline.instrumenter import instrument_project
 from code_agent.pipeline.integrator import Integrator
 from code_agent.pipeline.parser import dump_graph_json, parse_project
 
-FIXTURE = os.path.join("tests", "test_fixture_sudoku")
-OUT = os.path.join("tests", "test_fixture_sudoku_cpp")
+FIXTURE = os.path.join("测试", "夹具", "购物车")
+OUT = os.path.join("测试", "转换产物", "购物车_cpp")
 ENTRY = "main"
 
 
@@ -42,8 +46,6 @@ def stage_free():
     dump_graph_json(graph, os.path.join(OUT, "project_graph.json"))
 
     print("== 2/4 插桩 + 黄金运行 ==")
-    # instrument_project 的映射键随入参的绝对/相对形态变化，统一用绝对路径
-    # （ConvertProjectTool 也是先 abspath，见 tools/convert_project.py）
     fixture_abs = os.path.abspath(FIXTURE)
     instrumented = instrument_project(fixture_abs, os.path.join(OUT, "instrumented"))
     if not instrumented:
@@ -136,7 +138,7 @@ def stage_report() -> None:
 
 
 def main() -> None:
-    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    os.chdir(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     os.makedirs(OUT, exist_ok=True)
     stage = sys.argv[1] if len(sys.argv) > 1 else "all"
 
@@ -153,7 +155,6 @@ def main() -> None:
         print("注意: --llm 只在 report 阶段有意义，此处忽略。")
 
     if stage in ("free", "all", "llm"):
-        # 免费阶段确定性、无 API，llm/all 也先跑一遍拿 graph + trace
         graph, trace_log = stage_free()
         token_usage.reset()
         if stage == "free":

@@ -1,6 +1,6 @@
 # Code Agent 转换管道缺陷分析
 
-> 记录时间：2026-08-11　来源：`tests/test_fixture/` 夹具端到端测试
+> 记录时间：2026-08-11　来源：`测试/夹具/内置基线/` 夹具端到端测试
 > 关联测试数据：[test-fixture-results.md](test-fixture-results.md)
 
 ## 背景
@@ -21,8 +21,8 @@
 
 **代码证据**：
 
-- [fib.cpp](../tests/test_fixture_cpp/fib.cpp) — 忽略参数 `i`，用 `static a,b` 每次调用返回递增序列（1,2,3,5,8…）
-- [test_fib.cpp](../tests/test_fixture_cpp/tests/test_fib.cpp) — 断言 `fib(1)==1, fib(0)==2, fib(1)==3, fib(0)==5`，这些期望值**不是 Python 的真实输出**（fib(1)=1, fib(0)=0），而是被修复重写为匹配生成器序列
+- [fib.cpp](../测试/转换产物/内置基线_cpp/fib.cpp) — 忽略参数 `i`，用 `static a,b` 每次调用返回递增序列（1,2,3,5,8…）
+- [test_fib.cpp](../测试/转换产物/内置基线_cpp/tests/test_fib.cpp) — 断言 `fib(1)==1, fib(0)==2, fib(1)==3, fib(0)==5`，这些期望值**不是 Python 的真实输出**（fib(1)=1, fib(0)=0），而是被修复重写为匹配生成器序列
 - 集成时 main.cpp 调 `fib(5)` 拿到生成器第 1 个数 `1`（Python 应为 `8`）
 
 **影响**：数值测试环节完全失去可信度，"测试通过"不再等于"代码正确"。
